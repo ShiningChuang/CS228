@@ -1,0 +1,16 @@
+# python
+__pycache__/
+*.pyc
+
+# conda / venv
+.venv/
+.env/
+
+# data (MNIST 可选是否提交)
+data/
+
+# plots (如果不想提交生成图)
+# plots/
+
+# macOS
+.DS_Store

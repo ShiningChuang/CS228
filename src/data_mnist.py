@@ -49,19 +49,24 @@ def load_mnist(data_dir: str = "data", normalize: bool = True):
     te_img = _read_idx_images_gz(p["test_images"])
     te_lab = _read_idx_labels_gz(p["test_labels"])
 
+    # reshape to flat layer
     X_train = tr_img.reshape(tr_img.shape[0], -1).astype(np.float32)
     X_test = te_img.reshape(te_img.shape[0], -1).astype(np.float32)
 
     if normalize:
         mean = X_train.mean(axis=0, keepdims=True)
+
+        # need to add 1e-8 to avoid std=0 if data in X_train are the same
         std = X_train.std(axis=0, keepdims=True) + 1e-8
+
         X_train = (X_train - mean) / std
         X_test = (X_test - mean) / std
 
+    # two-classification problem
     y_train = (tr_lab >= 5).astype(np.float32)
     y_test = (te_lab >= 5).astype(np.float32)
 
-    # append bias = 1
+    # add bias
     X_train = np.concatenate(
         [X_train, np.ones((X_train.shape[0], 1), dtype=np.float32)],
         axis=1

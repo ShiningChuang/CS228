@@ -1,18 +1,12 @@
 import numpy as np
+import os
 
 from data_mnist import load_mnist
 from plots_utils import plot_multi_curves
+from compute_utils import minibatch_indices, accuracy_from_scores, init_xavier_v
 
-def accuracy_from_scores(scores: np.ndarray, y: np.ndarray) -> float:
-    # scores: (N,), y: (N,) in {0,1}
-    pred = (scores > 0.5).astype(np.float32)
-    return float((pred == y).mean())
 
-def minibatch_indices(n: int, batch_size: int, rng: np.random.Generator):
-    idx = np.arange(n)
-    rng.shuffle(idx)
-    for start in range(0, n, batch_size):
-        yield idx[start:start + batch_size]
+
 
 def train_linear_sgd(
     X_train, y_train, X_test, y_test,
@@ -24,9 +18,10 @@ def train_linear_sgd(
 ):
     rng = np.random.default_rng(seed)
     n, d = X_train.shape
+    # print(f"n: {n} d: {d}")
 
-    # v initialization (simple, small random)
-    v = rng.normal(loc=0.0, scale=0.01, size=(d,)).astype(np.float32)
+    # v = rng.normal(loc=0.0, scale=0.01, size=(d,)).astype(np.float32)
+    v = init_xavier_v(d, rng)
 
     iters = []
     train_accs = []
@@ -35,19 +30,23 @@ def train_linear_sgd(
     t = 0
     for ep in range(epochs):
         for bidx in minibatch_indices(n, batch_size, rng):
-            Xb = X_train[bidx]          # (B, d)
-            yb = y_train[bidx]          # (B,)
+            # Xb size: (B, d)
+            Xb = X_train[bidx]          
+            # yb size: (B,)
+            yb = y_train[bidx] 
 
             # forward: f = Xb @ v
-            fb = Xb @ v                 # (B,)
-            err = fb - yb               # (B,)
+            # v size: (d,)
+            fb = Xb @ v  
+            # (B,)               
+            err = fb - yb               
 
             # loss = mean((fb - yb)^2)
-            # grad w.r.t v: d/dv mean(err^2) = (2/B) * Xb^T @ err
-            grad_v = (2.0 / Xb.shape[0]) * (Xb.T @ err)   # (d,)
+            # d/dv: mean(err^2) = (2/B) * Xb^T @ err
+            dv = (2.0 / Xb.shape[0]) * (Xb.T @ err)   # (d,)
 
-            # SGD update
-            v -= lr * grad_v.astype(np.float32)
+            # update v
+            v -= lr * dv.astype(np.float32)
 
             # logging
             if (t % log_every) == 0:
@@ -66,6 +65,8 @@ def train_linear_sgd(
     return v, np.array(iters), np.array(train_accs), np.array(test_accs)
 
 if __name__ == "__main__":
+    # print(os.path.dirname(os.path.abspath(__file__)))
+    # print("Exists ../data ?", os.path.exists("./data"))
     X_train, y_train, X_test, y_test = load_mnist(data_dir="data", normalize=True)
 
     v, iters, tr_accs, te_accs = train_linear_sgd(

@@ -2,27 +2,7 @@ import numpy as np
 from data_mnist import load_mnist
 from plots_utils import plot_multi_curves
 
-def acc_from_scores(scores: np.ndarray, y: np.ndarray) -> float:
-    pred = (scores > 0.5).astype(np.float32)
-    return float((pred == y).mean())
-
-def minibatch_indices(n: int, batch_size: int, rng: np.random.Generator):
-    idx = np.arange(n)
-    rng.shuffle(idx)
-    for start in range(0, n, batch_size):
-        yield idx[start:start + batch_size]
-
-def init_xavier(k: int, d: int, rng: np.random.Generator):
-    W = rng.normal(0.0, np.sqrt(1.0 / d), size=(k, d)).astype(np.float32)
-    v = rng.normal(0.0, np.sqrt(1.0 / k), size=(k,)).astype(np.float32)
-    return W, v
-
-def forward(X: np.ndarray, W: np.ndarray, v: np.ndarray):
-    # X: (B,d), W: (k,d), v: (k,)
-    H = X @ W.T                  # (B,k)
-    A = np.maximum(H, 0.0)       # ReLU
-    f = A @ v                    # (B,)
-    return H, A, f
+from compute_utils import accuracy_from_scores, minibatch_indices, init_xavier_w_v, forward
 
 def train_shallow_relu_quadratic(
     X_train, y_train, X_test, y_test,
@@ -35,7 +15,7 @@ def train_shallow_relu_quadratic(
 ):
     rng = np.random.default_rng(seed)
     n, d = X_train.shape
-    W, v = init_xavier(k, d, rng)
+    W, v = init_xavier_w_v(k, d, rng)
 
     iters, tr_accs, te_accs = [], [], []
     t = 0
@@ -45,32 +25,34 @@ def train_shallow_relu_quadratic(
             yb = y_train[bidx]          # (B,)
 
             # forward
-            H, A, f = forward(Xb, W, v) # H:(B,k), A:(B,k), f:(B,)
+            # H=XWT, A=ReLU(H), f=Av
+            # H:(B,k), A:(B,k), f:(B,)
+            H, A, f = forward(Xb, W, v) 
 
-            # quadratic loss grad: g = dL/df
+            # quadratic loss grad: df = dL/df
             B = Xb.shape[0]
-            g = (2.0 / B) * (f - yb)    # (B,)
+            df = (2.0 / B) * (f - yb)    # (B,)
 
             # grad v
-            grad_v = A.T @ g            # (k,)
+            dv = A.T @ df            # (k,)
 
             # backprop into H
-            dA = g[:, None] * v[None, :]          # (B,k)
+            dA = df[:, None] * v[None, :]          # (B,k)
             dH = dA * (H > 0).astype(np.float32)  # (B,k)
 
             # grad W
-            grad_W = dH.T @ Xb          # (k,d)
+            dW = dH.T @ Xb          # (k,d)
 
-            # SGD update
-            W -= lr * grad_W
-            v -= lr * grad_v
+            # update
+            W -= lr * dW
+            v -= lr * dv
 
             # log
             if (t % log_every) == 0:
                 _, A_tr, f_tr = forward(X_train, W, v)
                 _, A_te, f_te = forward(X_test,  W, v)
-                tr_acc = acc_from_scores(f_tr, y_train)
-                te_acc = acc_from_scores(f_te, y_test)
+                tr_acc = accuracy_from_scores(f_tr, y_train)
+                te_acc = accuracy_from_scores(f_te, y_test)
                 iters.append(t)
                 tr_accs.append(tr_acc)
                 te_accs.append(te_acc)
@@ -83,7 +65,7 @@ if __name__ == "__main__":
     X_train, y_train, X_test, y_test = load_mnist(data_dir="data", normalize=True)
 
     # for k in [5, 50, 200]:
-    for k in [50, 200]:
+    for k in [5, 50, 200]:
         W, v, iters, tr_accs, te_accs = train_shallow_relu_quadratic(
             X_train, y_train, X_test, y_test,
             k=k, lr=1e-3, epochs=10, batch_size=10, log_every=200, seed=0

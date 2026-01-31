@@ -2,38 +2,7 @@ import numpy as np
 from data_mnist import load_mnist
 from plots_utils import plot_multi_curves
 
-def sigmoid(x: np.ndarray) -> np.ndarray:
-    # stable sigmoid
-    x = x.astype(np.float32)
-    out = np.empty_like(x)
-    pos = x >= 0
-    neg = ~pos
-    out[pos] = 1.0 / (1.0 + np.exp(-x[pos]))
-    ex = np.exp(x[neg])
-    out[neg] = ex / (1.0 + ex)
-    return out
-
-def acc_from_logits(logits: np.ndarray, y: np.ndarray) -> float:
-    p = sigmoid(logits)
-    pred = (p > 0.5).astype(np.float32)
-    return float((pred == y).mean())
-
-def minibatch_indices(n: int, batch_size: int, rng: np.random.Generator):
-    idx = np.arange(n)
-    rng.shuffle(idx)
-    for start in range(0, n, batch_size):
-        yield idx[start:start + batch_size]
-
-def init_xavier(k: int, d: int, rng: np.random.Generator):
-    W = rng.normal(0.0, np.sqrt(1.0 / d), size=(k, d)).astype(np.float32)
-    v = rng.normal(0.0, np.sqrt(1.0 / k), size=(k,)).astype(np.float32)
-    return W, v
-
-def forward(X: np.ndarray, W: np.ndarray, v: np.ndarray):
-    H = X @ W.T
-    A = np.maximum(H, 0.0)
-    f = A @ v
-    return H, A, f
+from compute_utils import init_xavier_w_v, sigmoid, accuracy_from_scores, minibatch_indices, forward
 
 def train_shallow_relu_logistic(
     X_train, y_train, X_test, y_test,
@@ -46,7 +15,7 @@ def train_shallow_relu_logistic(
 ):
     rng = np.random.default_rng(seed)
     n, d = X_train.shape
-    W, v = init_xavier(k, d, rng)
+    W, v = init_xavier_w_v(k, d, rng)
 
     iters, tr_accs, te_accs = [], [], []
     t = 0
@@ -56,31 +25,33 @@ def train_shallow_relu_logistic(
             yb = y_train[bidx]
 
             # forward
-            H, A, f = forward(Xb, W, v)      # f is logit
+            # notice that f is logit
+            H, A, f = forward(Xb, W, v)      
 
-            # logistic loss grad on logits: g = (sigmoid(f) - y)/B
+            # logistic loss grad on logits: df = (sigmoid(f) - y)/B
             B = Xb.shape[0]
             p = sigmoid(f)
-            g = (p - yb) / B                 # (B,)
+            df = (p - yb) / B   # (B,)
 
-            # grad v
-            grad_v = A.T @ g                 # (k,)
+            # backprop into v
+            dv = A.T @ df   # (k,)
 
             # backprop into W
-            dA = g[:, None] * v[None, :]               # (B,k)
-            dH = dA * (H > 0).astype(np.float32)       # (B,k)
-            grad_W = dH.T @ Xb                          # (k,d)
+            dA = df[:, None] * v[None, :]   # (B,k)
+            dH = dA * (H > 0).astype(np.float32)    # (B,k)
+            dW = dH.T @ Xb  # (k,d)
 
-            # SGD update
-            W -= lr * grad_W
-            v -= lr * grad_v
+            # update
+            W -= lr * dW
+            v -= lr * dv
 
             # log
             if (t % log_every) == 0:
                 _, _, f_tr = forward(X_train, W, v)
                 _, _, f_te = forward(X_test,  W, v)
-                tr_acc = acc_from_logits(f_tr, y_train)
-                te_acc = acc_from_logits(f_te, y_test)
+                # notice add simoid
+                tr_acc = accuracy_from_scores(sigmoid(f_tr), y_train)
+                te_acc = accuracy_from_scores(sigmoid(f_te), y_test)
                 iters.append(t)
                 tr_accs.append(tr_acc)
                 te_accs.append(te_acc)
